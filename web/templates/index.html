@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>✦ 占星生时校正系统</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+    <h1>✦ <span>ASTRO</span> RECTIFIER ✦</h1>
+    <p>占星生时校正 · 精准推算 · 未来洞察</p>
+</div>
+
+<!-- Steps -->
+<div class="steps" id="steps">
+    <div class="step-item active" data-step="1"><span class="step-num">1</span> 出生信息</div>
+    <div class="step-item" data-step="2"><span class="step-num">2</span> 人生事件</div>
+    <div class="step-item" data-step="3"><span class="step-num">3</span> 生时校正</div>
+    <div class="step-item" data-step="4"><span class="step-num">4</span> 星盘解读</div>
+    <div class="step-item" data-step="5"><span class="step-num">5</span> 未来推算</div>
+</div>
+
+<!-- Loading overlay -->
+<div class="loading-overlay hidden" id="loading">
+    <div class="spinner"></div>
+    <p id="loading-text">正在计算星盘...</p>
+</div>
+
+<div class="container">
+
+    <!-- STEP 1: 出生信息 -->
+    <div class="step-panel" id="step1">
+        <div class="card">
+            <div class="card-title">✦ 请输入你的出生信息</div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>出生日期（公历）</label>
+                    <input type="date" id="birth_date" value="1990-01-01">
+                </div>
+                <div class="form-group">
+                    <label>大概出生时间</label>
+                    <input type="time" id="birth_time" value="14:00">
+                </div>
+                <div class="form-group full">
+                    <label>出生地点</label>
+                    <div class="city-search-wrap">
+                        <input type="text" id="city_input" placeholder="输入城市名搜索，如：上海、Tokyo、New York" autocomplete="off">
+                        <span class="city-search-icon">🔍</span>
+                        <div class="city-dropdown" id="city_dropdown"></div>
+                    </div>
+                    <div style="display:flex; gap:10px; margin-top:8px;">
+                        <div class="form-group" style="flex:1">
+                            <label>纬度</label>
+                            <input type="number" id="lat_input" step="0.01" placeholder="31.23">
+                        </div>
+                        <div class="form-group" style="flex:1">
+                            <label>经度</label>
+                            <input type="number" id="lon_input" step="0.01" placeholder="121.47">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-primary" onclick="goToStep(2)">下一步 →</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- STEP 2: 人生事件 -->
+    <div class="step-panel hidden" id="step2">
+        <div class="card">
+            <div class="card-title">✦ 请添加你的人生大事（至少3件）</div>
+            <p style="color:var(--text-dim); font-size:0.85rem; margin-bottom:16px;">
+                事件越多越准确，日期越精确越好。包括：事业变动、结婚/离婚、搬迁、孩子出生、重大疾病、学业等。
+            </p>
+            <div class="events-list" id="events_list"></div>
+            <div style="text-align:center; margin-bottom:16px;">
+                <button class="btn btn-secondary btn-sm" onclick="addEvent()">+ 添加事件</button>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-secondary" onclick="goToStep(1)">← 上一步</button>
+                <button class="btn btn-primary" onclick="runRectification()">开始校正 ✦</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- STEP 3: 生时校正结果 -->
+    <div class="step-panel hidden" id="step3">
+        <div class="card">
+            <div class="card-title">✦ 生时校正结果</div>
+            <div id="rect_result"></div>
+        </div>
+        <div class="result-grid">
+            <div class="card">
+                <div class="card-title">✦ 校正前星盘</div>
+                <div class="chart-container" id="rough_chart_svg"></div>
+            </div>
+            <div class="card">
+                <div class="card-title">✦ 校正后星盘</div>
+                <div class="chart-container" id="corrected_chart_svg"></div>
+            </div>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-secondary" onclick="goToStep(2)">← 重新校正</button>
+            <button class="btn btn-primary" onclick="goToStep(4)">查看详细解读 →</button>
+        </div>
+    </div>
+
+    <!-- STEP 4: 星盘解读 -->
+    <div class="step-panel hidden" id="step4">
+        <div class="card">
+            <div class="card-title">✦ 星盘详细解读</div>
+            <div class="tabs">
+                <button class="tab-btn active" onclick="showTab('planets')">行星位置</button>
+                <button class="tab-btn" onclick="showTab('houses')">宫位</button>
+                <button class="tab-btn" onclick="showTab('aspects')">相位</button>
+                <button class="tab-btn" onclick="showTab('overview')">概览</button>
+            </div>
+            <div id="tab-planets" class="tab-panel"></div>
+            <div id="tab-houses" class="tab-panel hidden"></div>
+            <div id="tab-aspects" class="tab-panel hidden"></div>
+            <div id="tab-overview" class="tab-panel hidden"></div>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-secondary" onclick="goToStep(3)">← 校正结果</button>
+            <button class="btn btn-primary" onclick="goToStep(5)">未来推算 →</button>
+        </div>
+    </div>
+
+    <!-- STEP 5: 未来推算 -->
+    <div class="step-panel hidden" id="step5">
+        <div class="card">
+            <div class="card-title">✦ 未来推算</div>
+            <div id="prediction_loading" class="hidden" style="text-align:center;padding:40px;">
+                <div class="spinner"></div>
+                <p style="color:var(--text-dim); margin-top:12px;">正在计算未来运势...</p>
+            </div>
+            <div id="prediction_content"></div>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-secondary" onclick="goToStep(4)">← 星盘解读</button>
+            <button class="btn btn-primary" onclick="resetAll()">重新开始</button>
+        </div>
+    </div>
+
+</div>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Swiss Ephemeris binary files (large, download separately)
+src/ephe/*.se1
+
+# WorkBuddy internal
+.workbuddy/memory/
+
+# IDE
+.vscode/
+.idea/
