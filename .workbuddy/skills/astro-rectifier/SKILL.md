@@ -19,10 +19,11 @@ AI先生成初步星盘，然后根据星盘特征**主动向用户提问**，�
 
 ## 环境要求
 - Python 3.11+，需安装 `pyswisseph>=2.10`
-- 安装命令：`pip install pyswisseph`
-- 核心代码路径：`E:\AI_project\starprediction\src\`
-- Runner路径：`E:\AI_project\starprediction\.workbuddy\skills\astro-rectifier\runner.py`
-- **Python解释器**：`/d/ProgramData/miniconda3/python.exe`（必须用绝对路径）
+- 安装命令：`pip install -r requirements.txt`
+- 在项目根目录运行命令，Runner 相对路径：`.workbuddy/skills/astro-rectifier/runner.py`
+- Python 解释器默认使用 PATH 中的 `python`，也可通过 `PYTHON` 环境变量覆盖。
+- 星历文件默认位于 `src/ephe/`，也可通过 `ASTRO_EPHE_PATH` 指向外部目录。
+- 推荐星历文件：`sepl_18.se1`、`semo_18.se1`、`seas_18.se1`、`sefstars.txt`。
 
 ## 核心文件
 - `src/astro_utils.py` — 天文计算工具（真太阳时、经纬度、相位、恒星）
@@ -36,7 +37,7 @@ AI先生成初步星盘，然后根据星盘特征**主动向用户提问**，�
 - **25颗关键恒星**：Ptolemy 15星 + 四大皇家恒星 + 其他亮星，通过sefstars.txt计算
 - **主方向（Primary Directions）**：基于天球赤经推进，4分钟出生差异 = 1° = 1年事件偏移
 - **ASC星座约束**：用户确认上升星座后，只在该星座范围内评分，大幅提升精度
-- **Swiss Ephemeris**：默认使用FLG_SWIEPH（支持全部星体），不再用Moshier
+- **Swiss Ephemeris**：星历文件齐全时使用FLG_SWIEPH（支持全部星体）；文件缺失时自动降级到Moshier核心星体模式。
 
 ---
 
@@ -54,7 +55,7 @@ AI先生成初步星盘，然后根据星盘特征**主动向用户提问**，�
 收到信息后，立即执行初步排盘（用用户给的粗略时间中心点）：
 
 ```bash
-echo '{"command":"chart","args":{"year":YYYY,"month":M,"day":D,"hour":H,"minute":0,"latitude":LAT,"longitude":LON}}' | /d/ProgramData/miniconda3/python.exe -B E:\AI_project\starprediction\.workbuddy\skills\astro-rectifier\runner.py
+echo '{"command":"chart","args":{"year":YYYY,"month":M,"day":D,"hour":H,"minute":0,"latitude":LAT,"longitude":LON}}' | python -B .workbuddy/skills/astro-rectifier/runner.py
 ```
 
 ### 阶段二：对话式生时校准（核心）
@@ -124,7 +125,7 @@ AI根据推运技术（行运/次限/太阳弧），判断在候选时间范围�
 当通过对话收集到足够信息后（至少3件确信事件+上升星座确认），执行正式校正：
 
 ```bash
-echo '{"command":"rectify","args":{"year":YYYY,"month":M,"day":D,"hour":H,"minute":0,"latitude":LAT,"longitude":LON,"timezone_offset":TZ,"scan_range":60,"step":1,"events":[{"date":"YYYY-MM-DD","category":"类别","description":"描述","confidence":1.0},...]}}' | /d/ProgramData/miniconda3/python.exe -B E:\AI_project\starprediction\.workbuddy\skills\astro-rectifier\runner.py
+echo '{"command":"rectify","args":{"year":YYYY,"month":M,"day":D,"hour":H,"minute":0,"latitude":LAT,"longitude":LON,"timezone_offset":TZ,"scan_range":60,"step":1,"events":[{"date":"YYYY-MM-DD","category":"类别","description":"描述","confidence":1.0},...]}}' | python -B .workbuddy/skills/astro-rectifier/runner.py
 ```
 
 **事件类别可选值**：career, relationship, health, relocation, family, education, finance, accident, other
@@ -136,7 +137,7 @@ echo '{"command":"rectify","args":{"year":YYYY,"month":M,"day":D,"hour":H,"minut
 在对话式校准阶段，可以用 `probe` 命令分析不同候选时间的星盘差异，找出最有区分度的提问方向：
 
 ```bash
-echo '{"command":"probe","args":{"year":1989,"month":9,"day":13,"hour":3,"minute":0,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0,"range_minutes":60,"step_minutes":15}}' | /d/ProgramData/miniconda3/python.exe -B E:\AI_project\starprediction\.workbuddy\skills\astro-rectifier\runner.py
+echo '{"command":"probe","args":{"year":1989,"month":9,"day":13,"hour":3,"minute":0,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0,"range_minutes":60,"step_minutes":15}}' | python -B .workbuddy/skills/astro-rectifier/runner.py
 ```
 
 返回内容：
@@ -153,7 +154,7 @@ echo '{"command":"probe","args":{"year":1989,"month":9,"day":13,"hour":3,"minute
 使用 `verify` 命令生成高概率过去事件列表：
 
 ```bash
-echo '{"command":"verify","args":{"year":1989,"month":9,"day":13,"hour":2,"minute":2,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0}}' | /d/ProgramData/miniconda3/python.exe -B E:\AI_project\starprediction\.workbuddy\skills\astro-rectifier\runner.py
+echo '{"command":"verify","args":{"year":1989,"month":9,"day":13,"hour":2,"minute":2,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0}}' | python -B .workbuddy/skills/astro-rectifier/runner.py
 ```
 
 返回内容包含 `verification_events` 列表，每个事件包含：
@@ -204,24 +205,24 @@ echo '{"command":"verify","args":{"year":1989,"month":9,"day":13,"hour":2,"minut
 
 ### 排盘
 ```bash
-echo '{"command":"chart","args":{"year":1989,"month":9,"day":13,"hour":3,"minute":0,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0}}' | /d/ProgramData/miniconda3/python.exe -B E:\AI_project\starprediction\.workbuddy\skills\astro-rectifier\runner.py
+echo '{"command":"chart","args":{"year":1989,"month":9,"day":13,"hour":3,"minute":0,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0}}' | python -B .workbuddy/skills/astro-rectifier/runner.py
 ```
 
 ### 生时校正
 ```bash
-echo '{"command":"rectify","args":{"year":1989,"month":9,"day":13,"hour":3,"minute":0,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0,"scan_range":60,"step":1,"asc_sign_constraint":"Cancer","events":[{"date":"2008-09-01","category":"education","description":"考上大学","confidence":0.7},{"date":"2019-09-30","category":"relationship","description":"领结婚证","confidence":1.0}]}}' | /d/ProgramData/miniconda3/python.exe -B E:\AI_project\starprediction\.workbuddy\skills\astro-rectifier\runner.py
+echo '{"command":"rectify","args":{"year":1989,"month":9,"day":13,"hour":3,"minute":0,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0,"scan_range":60,"step":1,"asc_sign_constraint":"Cancer","events":[{"date":"2008-09-01","category":"education","description":"考上大学","confidence":0.7},{"date":"2019-09-30","category":"relationship","description":"领结婚证","confidence":1.0}]}}' | python -B .workbuddy/skills/astro-rectifier/runner.py
 ```
 
 **新参数 `asc_sign_constraint`**（可选）：指定上升星座约束，如 `"Cancer"`。确认上升星座后传入此参数，只在该星座范围内评分，大幅提升精度。
 
 ### 未来推算
 ```bash
-echo '{"command":"predict","args":{"year":1989,"month":9,"day":13,"hour":3,"minute":2,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0,"years":3}}' | /d/ProgramData/miniconda3/python.exe -B E:\AI_project\starprediction\.workbuddy\skills\astro-rectifier\runner.py
+echo '{"command":"predict","args":{"year":1989,"month":9,"day":13,"hour":3,"minute":2,"latitude":34.21,"longitude":114.58,"timezone_offset":8.0,"years":3}}' | python -B .workbuddy/skills/astro-rectifier/runner.py
 ```
 
 ### 城市搜索
 ```bash
-echo '{"command":"search_city","args":{"query":"上海"}}' | /d/ProgramData/miniconda3/python.exe -B E:\AI_project\starprediction\.workbuddy\skills\astro-rectifier\runner.py
+echo '{"command":"search_city","args":{"query":"上海"}}' | python -B .workbuddy/skills/astro-rectifier/runner.py
 ```
 
 ---
@@ -260,9 +261,9 @@ echo '{"command":"search_city","args":{"query":"上海"}}' | /d/ProgramData/mini
 ## 重要注意事项
 
 1. **每次只问一个问题**，等用户回答后再继续。不要一次性问多个问题。
-2. **不要说"我不能预测未来"**，用"基于星盘配置的分析"替代。
+2. **未来推算必须避免确定性断言**，使用"倾向"、"主题"、"时间窗口"、"需要现实信息验证"等表达，不把占星分析包装成必然结果。
 3. **中国夏令时**：1986-1991年每年4月中旬到9月中旬实行夏令时（UTC+9），必须在排盘时考虑。
 4. **农历转公历**：如果用户提供农历日期，必须先转为公历。
 5. **上升星座变化敏感度**：上升点约每4分钟移动1°，每2小时换一个星座。这是校准的核心依据。
 6. **验证失败处理**：如果高概率事件验证失败率超过50，返回阶段二重新校准，而不是强行解读。
-7. **Moshier星历表**：精度约0.01°，足够占星用途。凯龙星(Chiron)不被Moshier支持，不计算。
+7. **Moshier降级模式**：当 Swiss 星历文件缺失时自动使用 Moshier，仅计算核心星体；凯龙、小行星和高精度恒星能力需要完整 Swiss 星历文件。

@@ -71,8 +71,17 @@ starprediction/
 ### 安装
 
 ```bash
-pip install pyswisseph
+pip install -r requirements.txt
 ```
+
+项目默认使用 `src/ephe/` 下的 1800-2399 区间 Swiss Ephemeris 文件：
+
+- `sepl_18.se1`：主行星
+- `semo_18.se1`：月亮
+- `seas_18.se1`：小行星/扩展星体
+- `sefstars.txt`：恒星目录
+
+如果要使用外部星历目录，可设置 `ASTRO_EPHE_PATH=/path/to/ephe`。缺少 Swiss 文件时，程序会自动降级到 Moshier 核心星体模式。
 
 ### 命令行使用
 

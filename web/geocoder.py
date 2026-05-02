@@ -3,6 +3,7 @@
 支持城市名 → 经纬度自动转换，内置全球主要城市数据库 + 在线API备选
 """
 
+from datetime import datetime
 from typing import Optional, Tuple, List, Dict
 
 
@@ -209,28 +210,42 @@ def get_coordinates(query: str) -> Optional[Tuple[float, float, str]]:
     return None
 
 
-def get_timezone_offset(lat: float, lon: float) -> float:
+def get_timezone_info(lat: float, lon: float, local_dt: Optional[datetime] = None) -> Dict:
     """
-    根据经纬度估算时区偏移（简化版）
-
-    精确版本应使用 timezonefinder 库，这里先用经度估算
+    根据经纬度和当地日期时间获取历史时区信息。
     """
     try:
         from timezonefinder import TimezoneFinder
-        import pytz
-        from datetime import datetime
+        from zoneinfo import ZoneInfo
 
         tf = TimezoneFinder()
         tz_name = tf.timezone_at(lat=lat, lng=lon)
         if tz_name:
-            tz = pytz.timezone(tz_name)
-            now = datetime.now(tz)
-            return now.utcoffset().total_seconds() / 3600
-    except ImportError:
+            tz = ZoneInfo(tz_name)
+            dt = local_dt or datetime.now()
+            if dt.tzinfo is None:
+                localized = dt.replace(tzinfo=tz)
+            else:
+                localized = dt.astimezone(tz)
+
+            return {
+                'timezone_name': tz_name,
+                'offset': localized.utcoffset().total_seconds() / 3600,
+            }
+    except (ImportError, Exception):
         pass
 
-    # 降级方案：按经度估算
-    return round(lon / 15)
+    return {
+        'timezone_name': None,
+        'offset': round(lon / 15),
+    }
+
+
+def get_timezone_offset(lat: float, lon: float, local_dt: Optional[datetime] = None) -> float:
+    """
+    根据经纬度和当地日期时间获取UTC偏移。
+    """
+    return get_timezone_info(lat, lon, local_dt)['offset']
 
 
 def get_city_list_for_frontend() -> List[Dict]:

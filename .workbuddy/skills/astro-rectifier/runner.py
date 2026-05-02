@@ -7,6 +7,13 @@ import os
 import json
 from datetime import datetime, timedelta
 
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8')
+if hasattr(sys.stderr, 'reconfigure'):
+    sys.stderr.reconfigure(encoding='utf-8')
+if hasattr(sys.stdin, 'reconfigure'):
+    sys.stdin.reconfigure(encoding='utf-8-sig')
+
 # 路径设置: 从 .workbuddy/skills/astro-rectifier/ 回到项目根目录
 _script_dir = os.path.dirname(os.path.abspath(__file__))
 _project_root = os.path.normpath(os.path.join(_script_dir, '..', '..', '..'))
@@ -16,6 +23,7 @@ sys.path.insert(0, _src_dir)
 from natal_chart import create_chart, format_longitude
 from rectification import RectificationEngine, LifeEvent, EventCategory
 from progressions import ProgressionEngine, find_major_returns
+from astro_utils import ephemeris_status
 
 # 尝试导入geocoder（在web目录）
 _web_dir = os.path.join(_project_root, 'web')
@@ -32,6 +40,8 @@ def chart_to_dict(chart):
         'datetime': chart.original_datetime.strftime('%Y-%m-%d %H:%M:%S'),
         'latitude': chart.latitude,
         'longitude': chart.longitude,
+        'timezone_offset': chart.timezone_offset,
+        'timezone_name': chart.timezone_name,
         'sun_sign': chart.sun_sign,
         'moon_sign': chart.moon_sign,
         'asc_sign': chart.asc_sign,
@@ -85,6 +95,7 @@ def cmd_chart(args):
         hour=args['hour'], minute=args['minute'],
         latitude=args['latitude'], longitude=args['longitude'],
         timezone_offset=args.get('timezone_offset', 8.0),
+        timezone_name=args.get('timezone_name'),
     )
     return {'status': 'ok', 'chart': chart_to_dict(chart)}
 
@@ -105,6 +116,7 @@ def cmd_rectify(args):
         latitude=args['latitude'],
         longitude=args['longitude'],
         timezone_offset=args.get('timezone_offset', 8.0),
+        timezone_name=args.get('timezone_name'),
         scan_range_minutes=args.get('scan_range', 120),
         step_minutes=args.get('step', 5),
         asc_sign_constraint=args.get('asc_sign_constraint', None),
@@ -121,6 +133,7 @@ def cmd_rectify(args):
         hour=best.hour, minute=best.minute,
         latitude=args['latitude'], longitude=args['longitude'],
         timezone_offset=args.get('timezone_offset', 8.0),
+        timezone_name=args.get('timezone_name'),
     )
     
     return {
@@ -148,6 +161,7 @@ def cmd_predict(args):
         hour=args['hour'], minute=args['minute'],
         latitude=args['latitude'], longitude=args['longitude'],
         timezone_offset=args.get('timezone_offset', 8.0),
+        timezone_name=args.get('timezone_name'),
     )
     
     prog = ProgressionEngine(chart)
@@ -203,19 +217,31 @@ def cmd_probe(args):
     step = args.get('step_minutes', 15)
     
     charts = {}
+    failures = []
     base_minute = args.get('minute', 0)
+    base_time = datetime(year, month, day, hour, base_minute)
     for offset in range(-scan_range, scan_range + 1, step):
-        t = base_minute + offset
-        h = hour + t // 60
-        m = t % 60
-        if h < 0 or h > 23:
-            continue
+        candidate_time = base_time + timedelta(minutes=offset)
+        label = candidate_time.strftime('%Y-%m-%d %H:%M')
         try:
-            chart = create_chart(year, month, day, h, m, lat, lon, tz)
-            label = f"{h:02d}:{m:02d}"
+            chart = create_chart(
+                candidate_time.year, candidate_time.month, candidate_time.day,
+                candidate_time.hour, candidate_time.minute,
+                lat, lon, tz,
+                timezone_name=args.get('timezone_name'),
+            )
             charts[label] = chart
-        except Exception:
+        except Exception as exc:
+            failures.append({'time': label, 'error': str(exc)})
             continue
+
+    if not charts:
+        return {
+            'status': 'error',
+            'message': 'No candidate charts could be generated for the probe range.',
+            'ephemeris': ephemeris_status(),
+            'failures': failures[:10],
+        }
     
     # 分析差异
     differences = {}
@@ -283,6 +309,7 @@ def cmd_verify(args):
         hour=args['hour'], minute=args['minute'],
         latitude=args['latitude'], longitude=args['longitude'],
         timezone_offset=args.get('timezone_offset', 8.0),
+        timezone_name=args.get('timezone_name'),
     )
     
     prog = ProgressionEngine(chart)
@@ -379,6 +406,9 @@ def _describe_return(name, age):
 
 def cmd_search_city(args):
     """城市搜索"""
+    if search_city is None:
+        return {'status': 'error', 'message': 'geocoder module is not available'}
+
     results = search_city(args['query'])
     return {
         'status': 'ok',
@@ -389,9 +419,25 @@ def cmd_search_city(args):
     }
 
 
+def cmd_ephemeris_status(args):
+    """星历文件状态"""
+    return {'status': 'ok', 'ephemeris': ephemeris_status()}
+
+
 if __name__ == '__main__':
     # 从stdin读取JSON命令
-    input_data = json.loads(sys.stdin.read())
+    raw_input = sys.stdin.read()
+    try:
+        input_data = json.loads(raw_input)
+    except json.JSONDecodeError as e:
+        result = {
+            'status': 'error',
+            'message': f'Invalid JSON input: {e}',
+            'input_preview': raw_input[:200],
+        }
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        sys.exit(1)
+
     command = input_data.get('command')
     args = input_data.get('args', {})
     
@@ -408,6 +454,8 @@ if __name__ == '__main__':
             result = cmd_probe(args)
         elif command == 'verify':
             result = cmd_verify(args)
+        elif command == 'ephemeris_status':
+            result = cmd_ephemeris_status(args)
         else:
             result = {'status': 'error', 'message': f'Unknown command: {command}'}
     except Exception as e:

@@ -185,6 +185,7 @@ class RectificationEngine:
         latitude: float,
         longitude: float,
         timezone_offset: float = 8.0,
+        timezone_name: str = None,
         house_system: str = 'Placidus',
         scan_range_minutes: int = 120,
         step_minutes: int = 1,
@@ -203,6 +204,7 @@ class RectificationEngine:
         self.latitude = latitude
         self.longitude = longitude
         self.timezone_offset = timezone_offset
+        self.timezone_name = timezone_name
         self.house_system = house_system
         self.scan_range = scan_range_minutes
         self.step = step_minutes
@@ -284,7 +286,12 @@ class RectificationEngine:
 
             # 生成本命盘
             chart = self.chart_engine.compute(
-                utc_time, self.latitude, self.longitude
+                utc_time,
+                self.latitude,
+                self.longitude,
+                original_dt=candidate_time,
+                timezone_offset=self.timezone_offset,
+                timezone_name=self.timezone_name,
             )
 
             # 如果有ASC星座约束，跳过不符合的候选时间
@@ -360,14 +367,13 @@ class RectificationEngine:
             pd_score = self._score_primary_directions(pd_engine, event_age, rules)
             score += pd_score * 0.35
 
-            # 5. 恒星合相加分（独立加分项，不占权重）
-            star_bonus = self._score_fixed_star_bonus(chart, event_age)
-            score += star_bonus
-
-            # 乘以事件分类权重和用户确信度
+            # 5. 乘以事件分类权重和用户确信度
             final_score = score * weight * event.confidence
             event_scores[event.description] = final_score
             total_score += final_score
+
+        # 恒星合轴是本命盘特征，不是事件证据；只作为一次性轻量 tie-breaker。
+        total_score += self._score_fixed_star_bonus(chart)
 
         return total_score, event_scores
 
@@ -524,7 +530,6 @@ class RectificationEngine:
     def _score_fixed_star_bonus(
         self,
         chart: NatalChart,
-        event_age: float,
     ) -> float:
         """
         恒星合相角点的独立加分项
@@ -582,7 +587,14 @@ class RectificationEngine:
 
         # 重新计算最佳时间的星盘和推运
         utc_time = best_time - timedelta(hours=self.timezone_offset)
-        chart = self.chart_engine.compute(utc_time, self.latitude, self.longitude)
+        chart = self.chart_engine.compute(
+            utc_time,
+            self.latitude,
+            self.longitude,
+            original_dt=best_time,
+            timezone_offset=self.timezone_offset,
+            timezone_name=self.timezone_name,
+        )
         prog_engine = ProgressionEngine(chart)
 
         for event in events:

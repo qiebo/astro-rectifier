@@ -15,12 +15,6 @@ _src_dir = os.path.join(_project_dir, 'src')
 sys.path.insert(0, _src_dir)
 sys.path.insert(0, _web_dir)
 
-# 设置瑞士星历表路径（兼容 pyswisseph 2.10）
-# 注意：set_ephe_path() 会重置 EPHE_PATH，必须只用 EPHE_PATH 属性
-import swisseph as swe
-_ephe_path = r'E:\AI_project\starprediction\src\ephe'.replace('\\', '/')
-swe.EPHE_PATH = _ephe_path + '/'
-
 from flask import Flask, render_template, request, jsonify, session
 
 from astro_utils import format_longitude, ZODIAC_SIGNS, ZODIAC_ELEMENTS
@@ -28,7 +22,7 @@ from astro_utils import format_longitude, ZODIAC_SIGNS, ZODIAC_ELEMENTS
 from natal_chart import create_chart
 from progressions import ProgressionEngine, find_major_returns
 from rectification import RectificationEngine, LifeEvent, EventCategory
-from geocoder import search_city, get_coordinates, get_timezone_offset, get_city_list_for_frontend
+from geocoder import search_city, get_coordinates, get_timezone_info, get_city_list_for_frontend
 from chart_svg import render_chart_svg
 
 app = Flask(__name__)
@@ -96,8 +90,12 @@ def api_rectify():
             else:
                 return jsonify({'error': '请选择出生地点'}), 400
 
-        # 获取时区
-        tz_offset = get_timezone_offset(lat, lon)
+        birth_dt = datetime(year, month, day, hour, minute)
+
+        # 获取出生时刻的历史时区
+        tz_info = get_timezone_info(lat, lon, birth_dt)
+        tz_offset = tz_info['offset']
+        tz_name = tz_info['timezone_name']
 
         # 解析事件
         events = []
@@ -119,6 +117,7 @@ def api_rectify():
             hour=hour, minute=minute,
             latitude=lat, longitude=lon,
             timezone_offset=tz_offset,
+            timezone_name=tz_name,
         )
 
         rough_svg = render_chart_svg(rough_chart)
@@ -132,11 +131,11 @@ def api_rectify():
             engine = RectificationEngine(
                 latitude=lat, longitude=lon,
                 timezone_offset=tz_offset,
+                timezone_name=tz_name,
                 scan_range_minutes=120,
                 step_minutes=1,
             )
-            rough_time = datetime(year, month, day, hour, minute)
-            rect_result = engine.rectificate(rough_time, events)
+            rect_result = engine.rectificate(birth_dt, events)
 
             # 用校正后的时间排盘
             best_time = rect_result.best_time.time
@@ -145,6 +144,7 @@ def api_rectify():
                 hour=best_time.hour, minute=best_time.minute,
                 latitude=lat, longitude=lon,
                 timezone_offset=tz_offset,
+                timezone_name=tz_name,
             )
             corrected_svg = render_chart_svg(corrected_chart)
 
@@ -176,6 +176,7 @@ def api_rectify():
             session['lat'] = lat
             session['lon'] = lon
             session['tz_offset'] = tz_offset
+            session['tz_name'] = tz_name
 
         return jsonify(result)
 
@@ -201,6 +202,7 @@ def api_predict():
         lon = chart_data.get('longitude', 121.47)
         dt_str = chart_data.get('datetime', '')
         tz = chart_data.get('tz_offset', 8.0)
+        tz_name = chart_data.get('timezone_name')
 
         parts = dt_str.replace('-', ' ').replace(':', ' ').split()
         chart = create_chart(
@@ -208,6 +210,7 @@ def api_predict():
             hour=int(parts[3]), minute=int(parts[4]),
             latitude=lat, longitude=lon,
             timezone_offset=tz,
+            timezone_name=tz_name,
         )
 
         prog_engine = ProgressionEngine(chart)
@@ -263,12 +266,14 @@ def api_chart_svg():
         lat = data.get('lat', 39.9)
         lon = data.get('lon', 116.4)
         tz = data.get('tz', 8.0)
+        tz_name = data.get('timezone_name')
 
         chart = create_chart(
             year=year, month=month, day=day,
             hour=hour, minute=minute,
             latitude=lat, longitude=lon,
             timezone_offset=tz,
+            timezone_name=tz_name,
         )
 
         svg = render_chart_svg(chart, width=700, height=700)
@@ -320,6 +325,9 @@ def _chart_to_dict(chart) -> dict:
         'datetime': chart.original_datetime.strftime('%Y-%m-%d %H:%M:%S'),
         'latitude': chart.latitude,
         'longitude': chart.longitude,
+        'tz_offset': chart.timezone_offset,
+        'timezone_offset': chart.timezone_offset,
+        'timezone_name': chart.timezone_name,
         'house_system': chart.house_system,
         'planets': planets,
         'houses': houses,

@@ -10,34 +10,55 @@ from typing import Tuple, Optional
 
 import swisseph as swe
 
-# 设置瑞士星历表数据文件路径
+# 设置瑞士星历表数据文件路径。默认使用项目内 src/ephe，也可通过
+# ASTRO_EPHE_PATH 指向外部星历目录。
 _script_dir = os.path.dirname(os.path.abspath(__file__))
-_ephe_path = os.path.join(_script_dir, 'ephe').replace('\\', '/')
-if os.path.exists(_ephe_path):
-    swe.set_ephe_path(_ephe_path + '/')
+_default_ephe_path = os.path.join(_script_dir, 'ephe')
+EPHE_PATH = os.path.abspath(os.environ.get('ASTRO_EPHE_PATH', _default_ephe_path))
+REQUIRED_SWIEPH_FILES = ('sepl_18.se1', 'semo_18.se1', 'seas_18.se1', 'sefstars.txt')
 
-# 默认使用 Swiss Ephemeris（支持凯龙、小行星、恒星）
-EPH_FLAGS = swe.FLG_SWIEPH
+if os.path.isdir(EPHE_PATH):
+    swe.set_ephe_path(EPHE_PATH.replace('\\', '/') + '/')
+
+MISSING_SWIEPH_FILES = tuple(
+    filename for filename in REQUIRED_SWIEPH_FILES
+    if not os.path.isfile(os.path.join(EPHE_PATH, filename))
+)
+SWISS_EPHEMERIS_AVAILABLE = len(MISSING_SWIEPH_FILES) == 0
+
 # Moshier 备用（不需要外部文件，但不支持凯龙/小行星/恒星）
 EPH_FLAGS_MOSEPH = swe.FLG_MOSEPH
+# Swiss Ephemeris（支持凯龙、小行星、恒星）
+EPH_FLAGS_SWIEPH = swe.FLG_SWIEPH
+# 文件齐全时默认使用 Swiss Ephemeris；否则降级到 Moshier，避免核心命令直接崩溃。
+EPH_FLAGS = EPH_FLAGS_SWIEPH if SWISS_EPHEMERIS_AVAILABLE else EPH_FLAGS_MOSEPH
+
+
+def ephemeris_status() -> dict:
+    """返回当前星历配置，供 runner/Web/API 做诊断输出。"""
+    return {
+        'path': EPHE_PATH,
+        'mode': 'swisseph' if SWISS_EPHEMERIS_AVAILABLE else 'moshier',
+        'missing_files': list(MISSING_SWIEPH_FILES),
+    }
 
 
 def calc_ut(jd: float, planet_id: int, flags: int = None) -> tuple:
-    """计算行星位置，默认使用 Swiss Ephemeris"""
+    """计算行星位置，星历文件不完整时默认使用 Moshier。"""
     if flags is None:
         flags = EPH_FLAGS
     return swe.calc_ut(jd, planet_id, flags)
 
 
 def houses_ex(jd: float, lat: float, lon: float, hsys: bytes = b'P', flags: int = None) -> tuple:
-    """计算宫位，默认使用 Swiss Ephemeris"""
+    """计算宫位。"""
     if flags is None:
         flags = EPH_FLAGS
     return swe.houses_ex(jd, lat, lon, hsys, flags)
 
 
 def fixstar_ut(star_name: str, jd: float, flags: int = None) -> tuple:
-    """计算恒星位置"""
+    """计算恒星位置。"""
     if flags is None:
         flags = EPH_FLAGS
     return swe.fixstar_ut(star_name, jd, flags)
