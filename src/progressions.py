@@ -128,11 +128,19 @@ class ProgressionEngine:
                 result = calc_ut(target_jd, planet_ids[name])
                 transit_positions[name] = result[0][0]
 
-        # 与本命行星比对相位
-        natal_planets = self.natal.planets
+        # 与本命行星和四轴比对相位
+        natal_bodies = {**self.natal.planets}
+        if self.natal.asc:
+            natal_bodies['Asc'] = self.natal.asc
+        if self.natal.mc:
+            natal_bodies['MC'] = self.natal.mc
+        if self.natal.dsc:
+            natal_bodies['DSC'] = self.natal.dsc
+        if self.natal.ic:
+            natal_bodies['IC'] = self.natal.ic
 
         for t_name, t_lon in transit_positions.items():
-            for n_name, n_planet in natal_planets.items():
+            for n_name, n_planet in natal_bodies.items():
                 n_lon = n_planet.longitude
 
                 # 检查所有主要相位
@@ -245,7 +253,7 @@ class ProgressionEngine:
         "一天代表一年"法则
         """
         # 计算年龄（年）
-        delta = target_date - self.natal.datetime.replace(tzinfo=None)
+        delta = target_date - self.natal.original_datetime.replace(tzinfo=None)
         age_years = delta.days / 365.25
 
         # 推进的 Julian Day：出生JD + 年龄（天数）
@@ -304,7 +312,7 @@ class ProgressionEngine:
         axes = engine._compute_axes(houses)
 
         return ProgressedChart(
-            base_date=self.natal.datetime.replace(tzinfo=None),
+            base_date=self.natal.original_datetime.replace(tzinfo=None),
             target_date=target_date,
             progressed_age=age_years,
             planets=progressed_planets,
@@ -320,17 +328,18 @@ class ProgressionEngine:
         """
         计算太阳弧向运
 
-        原理：本命盘所有点位沿太阳每年移动约1°的弧度推进
-        solar_arc = 目标日期太阳位置 - 出生日期太阳位置
+        原理：本命盘所有点位沿次限太阳的弧度推进。
+        solar_arc = 次限太阳位置 - 出生太阳位置，约等于每岁1°。
         """
-        target_jd = datetime_to_jd(target_date)
+        delta = target_date - self.natal.original_datetime.replace(tzinfo=None)
+        age_years = delta.total_seconds() / (365.25 * 24 * 3600)
+        progressed_jd = self.natal_jd + age_years
 
-        # 计算目标日期的太阳位置
-        sun_result = calc_ut(target_jd, swe.SUN)
-        target_sun_lon = sun_result[0][0]
+        # 次限太阳：出生后第N天的太阳位置对应人生第N年。
+        sun_result = calc_ut(progressed_jd, swe.SUN)
+        progressed_sun_lon = sun_result[0][0]
 
-        # 太阳弧 = 目标太阳位置 - 出生太阳位置
-        solar_arc = (target_sun_lon - self.natal_sun_lon) % 360
+        solar_arc = (progressed_sun_lon - self.natal_sun_lon) % 360
 
         # 将太阳弧加到所有本命行星上
         directed_planets = {}
@@ -357,7 +366,7 @@ class ProgressionEngine:
             )
 
         return SolarArcChart(
-            base_date=self.natal.datetime.replace(tzinfo=None),
+            base_date=self.natal.original_datetime.replace(tzinfo=None),
             target_date=target_date,
             solar_arc=solar_arc,
             directed_planets=directed_planets,
@@ -422,16 +431,12 @@ class ProgressionEngine:
 
     def is_day_chart(self) -> bool:
         """判断是否为日生盘（太阳在地平线以上）"""
-        # 简化判断：ASC到DSC之间（上半球）是否有太阳
-        if not self.natal.asc or not self.natal.dsc:
+        sun = self.natal.planets.get('Sun')
+        if not sun:
             return True
 
-        asc_lon = self.natal.asc.longitude
-        sun_lon = self.natal.planets['Sun'].longitude
-
-        # 日生盘：太阳在地平线以上（ASC-DSC 逆时针方向）
-        diff = (sun_lon - asc_lon) % 360
-        return diff < 180
+        # 占星宫位中，太阳落第7-12宫通常表示地平线上方（日生盘）。
+        return 7 <= sun.house <= 12
 
     def compute_firdaria(self, target_date: datetime) -> FirdariaPeriod:
         """
@@ -449,7 +454,7 @@ class ProgressionEngine:
         order = day_order if is_day else night_order
 
         # 计算从出生到目标日期的年数
-        delta = target_date - self.natal.datetime.replace(tzinfo=None)
+        delta = target_date - self.natal.original_datetime.replace(tzinfo=None)
         years = delta.days / 365.25
 
         # 计算主周期
@@ -478,9 +483,9 @@ class ProgressionEngine:
                 break
             current_year += pyears
 
-        start_dt = self.natal.datetime.replace(tzinfo=None) + timedelta(
+        start_dt = self.natal.original_datetime.replace(tzinfo=None) + timedelta(
             days=main_start * 365.25 + cycles * cycle_length * 365.25)
-        end_dt = self.natal.datetime.replace(tzinfo=None) + timedelta(
+        end_dt = self.natal.original_datetime.replace(tzinfo=None) + timedelta(
             days=main_end * 365.25 + cycles * cycle_length * 365.25)
 
         return FirdariaPeriod(
@@ -577,7 +582,7 @@ def find_major_returns(natal_chart: NatalChart) -> Dict[str, datetime]:
     天王对冲: ~42年
     """
     engine = ProgressionEngine(natal_chart)
-    birth = natal_chart.datetime.replace(tzinfo=None)
+    birth = natal_chart.original_datetime.replace(tzinfo=None)
 
     returns = {
         'First Saturn Return': birth + timedelta(days=29.5 * 365.25),

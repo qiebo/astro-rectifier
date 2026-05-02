@@ -14,7 +14,7 @@ from astro_utils import (
     format_longitude, PLANET_NAMES, PLANET_SYMBOLS,
     ASPECT_NAMES, ASPECT_ORBS, angular_distance, get_aspect,
     get_house_system_code, ZODIAC_ELEMENTS, ZODIAC_QUALITIES,
-    ZODIAC_SIGNS, ZODIAC_SYMBOLS, EPH_FLAGS,
+    ZODIAC_SIGNS, ZODIAC_SYMBOLS, EPH_FLAGS, SWISS_EPHEMERIS_AVAILABLE,
     calc_ut, houses_ex as swe_houses_ex, fixstar_ut,
     KEY_FIXED_STARS, FIXED_STAR_CONJUNCTION_ORB
 )
@@ -90,6 +90,8 @@ class NatalChart:
     longitude: float            # 经度
     house_system: str           # 宫位系统
     julian_day: float           # Julian Day
+    timezone_offset: float = 0.0 # 出生地当时UTC偏移（小时）
+    timezone_name: Optional[str] = None # IANA时区名（如 Asia/Shanghai）
 
     # 星盘数据
     planets: Dict[str, Planet] = field(default_factory=dict)
@@ -226,13 +228,14 @@ class NatalChart:
 class NatalChartEngine:
     """本命盘计算引擎"""
 
-    # 默认计算的行星列表（Swiss Ephemeris模式，支持全部星体）
+    # 默认计算的行星列表。Swiss 文件不完整时降级为 Moshier 支持的核心星体。
     DEFAULT_PLANETS = [
         swe.SUN, swe.MOON, swe.MERCURY, swe.VENUS, swe.MARS,
         swe.JUPITER, swe.SATURN, swe.URANUS, swe.NEPTUNE, swe.PLUTO,
-        swe.MEAN_NODE, swe.TRUE_NODE, swe.CHIRON,
-        swe.CERES, swe.PALLAS, swe.JUNO, swe.VESTA,
+        swe.MEAN_NODE, swe.TRUE_NODE,
     ]
+    if SWISS_EPHEMERIS_AVAILABLE:
+        DEFAULT_PLANETS += [swe.CHIRON, swe.CERES, swe.PALLAS, swe.JUNO, swe.VESTA]
 
     # 四轴ID（非swisseph标准，自定义）
     ASC_ID = 100
@@ -254,7 +257,9 @@ class NatalChartEngine:
         latitude: float,
         longitude: float,
         planets: Optional[List[int]] = None,
-        original_dt: Optional[datetime] = None
+        original_dt: Optional[datetime] = None,
+        timezone_offset: float = 0.0,
+        timezone_name: Optional[str] = None,
     ) -> NatalChart:
         """
         计算本命盘
@@ -298,6 +303,8 @@ class NatalChartEngine:
             longitude=longitude,
             house_system=self.house_system,
             julian_day=jd,
+            timezone_offset=timezone_offset,
+            timezone_name=timezone_name,
             planets=planets_data,
             houses=houses_data,
             aspects=aspects,
@@ -588,6 +595,7 @@ def create_chart(
     hour: int, minute: int,
     latitude: float, longitude: float,
     timezone_offset: float = 8.0,
+    timezone_name: Optional[str] = None,
     second: int = 0,
     house_system: str = 'Placidus',
     use_true_solar_time: bool = False
@@ -629,4 +637,11 @@ def create_chart(
         utc_dt = original_dt - timedelta(hours=timezone_offset)
 
     engine = NatalChartEngine(house_system=house_system)
-    return engine.compute(utc_dt, latitude, longitude, original_dt=original_dt)
+    return engine.compute(
+        utc_dt,
+        latitude,
+        longitude,
+        original_dt=original_dt,
+        timezone_offset=timezone_offset,
+        timezone_name=timezone_name,
+    )
